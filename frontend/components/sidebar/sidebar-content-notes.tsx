@@ -1,4 +1,4 @@
-import React, { ReactNode, useMemo, useRef, useState } from "react";
+import React, { ReactNode, useMemo, useRef, useState, useEffect, useCallback } from "react";
 import {
   SidebarContent,
   SidebarGroup,
@@ -17,13 +17,15 @@ import { Note } from "@/types";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { isToday, howManyDaysAgo, howManyDaysAhead } from "@/lib/date-time";
 import useNotesStore, { OptimizedSidebarNotesState } from "@/stores/useNotesStore";
-import { useShallow } from "zustand/react/shallow"; // Make sure to add this import!
+import { useShallow } from "zustand/react/shallow";
+import { format, startOfTomorrow, differenceInMilliseconds } from "date-fns";
+import { time } from "node:console";
 
-interface SidebarContentNotesProps {
-  sidebarNotesState: OptimizedSidebarNotesState,
-  currentNote: Note | null,
-  setCurrentNoteUsingID: (id: string) => void,
-}
+type SidebarContentNotesProps = {
+  sidebarNotesState: OptimizedSidebarNotesState;
+  currentNote: Note | null;
+  setCurrentNoteUsingID: (id: string) => void;
+};
 
 type VirtualItem = {
   labelOrNote: "label";
@@ -33,6 +35,9 @@ type VirtualItem = {
   noteID: string;
 };
 
+const getTodayKey = () => {
+  return format(new Date(), "yyyy-MM-dd");
+};
 
 export const SidebarContentNotes = ({
   sidebarNotesState,
@@ -44,15 +49,31 @@ export const SidebarContentNotes = ({
     todaySectionNoteIDs,
     upcomingSectionNoteIDs,
     pastSectionNoteIDs
-  } = useNotesStore(
-    useShallow((state) => ({
+  } = useNotesStore(useShallow((state) => ({
       generalSectionNoteIDs: state.sidebarNotesState.generalSectionNoteIDs,
       todaySectionNoteIDs: state.sidebarNotesState.todaySectionNoteIDs,
       upcomingSectionNoteIDs: state.sidebarNotesState.upcomingSectionNoteIDs,
       pastSectionNoteIDs: state.sidebarNotesState.pastSectionNoteIDs,
     }))
   );
+
+  const [todayKey, setTodayKey] = useState<string>(getTodayKey);
   const [notesFilter, setNotesFilter] = useState<"All" | "Upcoming" | "Past">("All");
+
+  const detectDateChange = useCallback(() => {
+    // Calculate milliseconds between now and start of tomorrow (+ 100ms buffer)
+    const millisecondsUntilMidnight = differenceInMilliseconds(
+      startOfTomorrow(), new Date() 
+    ) + 100;
+
+    // Timer resets at midnight
+    const timerID = setTimeout(() => {
+      setTodayKey(getTodayKey());
+    }, millisecondsUntilMidnight);
+
+    return () => clearTimeout(timerID);
+  }, [todayKey]);
+  useEffect(detectDateChange, [detectDateChange]);
 
   const items: VirtualItem[] = useMemo(() => {
     const virtualizedItems: VirtualItem[] = [];
@@ -97,7 +118,9 @@ export const SidebarContentNotes = ({
     getScrollElement: () => scrollContainerRef.current,
     estimateSize: (index) => (items[index].labelOrNote === "label" ? 34 : 73),
     overscan: 5,
-    getItemKey: (index) => { // Added by Gemini to handle re-calculations of positioning when a note moves between sections (today and other notes)
+    getItemKey: (index) => { 
+      // Added by Gemini to handle re-calculations of positioning 
+      // when a note moves between sections (today and other notes)
       const item = items[index];
       return item.labelOrNote === "label" ? `label-${item.text}` : `note-${item.noteID}`;
     },
