@@ -33,7 +33,8 @@ import {
   Palette,
   LogOut,
   GlobeX,
-  Brain
+  Brain,
+  RefreshCw
 } from "lucide-react";
 import { Theme } from "@/types";
 import { useSidebar } from "@/components/ui/sidebar";
@@ -60,7 +61,12 @@ export const SidebarFooterAccountInfo = ({
   const { data: session } = authClient.useSession();
   const router = useRouter();
 
-  const { sidebarNotesState: { generalSectionNoteIDs: noteIDs } } = useNotesStore();
+  const { 
+    sidebarNotesState: { 
+      generalSectionNoteIDs: noteIDs 
+    },
+    loadNotes
+  } = useNotesStore();
 
   return (
     <SidebarFooter
@@ -83,8 +89,8 @@ export const SidebarFooterAccountInfo = ({
               ) : (
                 <SidebarMenuButton>
                   {
-                    session?.user.email 
-                    ?? 
+                    session?.user.email
+                    ??
                     <div className="flex justify-center items-center gap-2">
                       <GlobeX className="!size-4" />
                       <span className="">Offline</span>
@@ -148,6 +154,23 @@ export const SidebarFooterAccountInfo = ({
 
               <DropdownMenuItem
                 className="cursor-pointer"
+                onSelect={async (event) => {
+                  // Close the dropdown and refresh the sidebar
+                  event.preventDefault();
+                  setDropdownMenuOpen(false);
+                  await loadNotes();
+                }}
+              >
+                <div
+                  className="flex items-center gap-2.5"
+                >
+                  <RefreshCw className="!size-4 !text-foreground" />
+                  Refresh Sidebar
+                </div>
+              </DropdownMenuItem>
+
+              <DropdownMenuItem
+                className="cursor-pointer"
                 onSelect={(event) => {
                   // Close the dropdown and then open dialog
                   event.preventDefault();
@@ -165,11 +188,11 @@ export const SidebarFooterAccountInfo = ({
             </DropdownMenuContent>
           </DropdownMenu>
 
-          <Dialog 
-            open={logOutDialogOpen} 
+          <Dialog
+            open={logOutDialogOpen}
             onOpenChange={setLogOutDialogOpen}
           >
-            <DialogContent 
+            <DialogContent
               className="px-15 dark:bg-gray-950 dark:border-gray-950"
               showCloseButton={false}
             >
@@ -199,8 +222,8 @@ export const SidebarFooterAccountInfo = ({
                 >
                   Log Out
                 </Button>
-                <Button 
-                  className="w-1/2 rounded-full hover:cursor-pointer border-1" 
+                <Button
+                  className="w-1/2 rounded-full hover:cursor-pointer border-1"
                   variant="secondary"
                   onClick={() => {
                     setLogOutDialogOpen(false);
