@@ -19,7 +19,6 @@ import { isToday, howManyDaysAgo, howManyDaysAhead } from "@/lib/date-time";
 import useNotesStore, { OptimizedSidebarNotesState } from "@/stores/useNotesStore";
 import { useShallow } from "zustand/react/shallow";
 import { format, startOfTomorrow, differenceInMilliseconds } from "date-fns";
-import { time } from "node:console";
 
 type SidebarContentNotesProps = {
   sidebarNotesState: OptimizedSidebarNotesState;
@@ -48,7 +47,7 @@ export const SidebarContentNotes = ({
     generalSectionNoteIDs,
     todaySectionNoteIDs,
     upcomingSectionNoteIDs,
-    pastSectionNoteIDs
+    pastSectionNoteIDs,
   } = useNotesStore(useShallow((state) => ({
       generalSectionNoteIDs: state.sidebarNotesState.generalSectionNoteIDs,
       todaySectionNoteIDs: state.sidebarNotesState.todaySectionNoteIDs,
@@ -56,8 +55,10 @@ export const SidebarContentNotes = ({
       pastSectionNoteIDs: state.sidebarNotesState.pastSectionNoteIDs,
     }))
   );
+  const { loadNotes } = useNotesStore();
 
-  const [todayKey, setTodayKey] = useState<string>(getTodayKey);
+  const [todayDate, setTodayDate] = useState<string>(getTodayKey);
+  const previousDay = useRef(todayDate);
   const [notesFilter, setNotesFilter] = useState<"All" | "Upcoming" | "Past">("All");
 
   const detectDateChange = useCallback(() => {
@@ -66,14 +67,22 @@ export const SidebarContentNotes = ({
       startOfTomorrow(), new Date() 
     ) + 100;
 
-    // Timer resets at midnight
+    // Reset the timer at midnight
     const timerID = setTimeout(() => {
-      setTodayKey(getTodayKey());
+      setTodayDate(getTodayKey());
     }, millisecondsUntilMidnight);
 
     return () => clearTimeout(timerID);
-  }, [todayKey]);
+  }, [todayDate]);
   useEffect(detectDateChange, [detectDateChange]);
+
+  const refreshSidebarForNewDate = useCallback(async () => {
+    if (previousDay.current === todayDate)
+      return;
+    previousDay.current = todayDate;
+    await loadNotes(); // For now we're just loading all the notes again and re-calculating, later we can think of ways to optimize this.
+  }, [todayDate, loadNotes]);
+  useEffect(() => { refreshSidebarForNewDate() }, [refreshSidebarForNewDate]);
 
   const items: VirtualItem[] = useMemo(() => {
     const virtualizedItems: VirtualItem[] = [];
