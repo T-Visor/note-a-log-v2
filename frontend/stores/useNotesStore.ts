@@ -340,11 +340,17 @@ const useNotesStore = create<NotesStore>()(
 
         // Sort ascending for Today and Upcoming sections. 
         // The Today section sorting should also handle recurrence rule notes, since we store today's occurence date/time.
-        todaySectionNoteIDs.sort((first, second) => +new Date(mapIdToNote.get(first)!.reminderDate!) - +new Date(mapIdToNote.get(second)!.reminderDate!));
-        upcomingSectionNoteIDs.sort((first, second) => +new Date(mapIdToNote.get(first)!.reminderDate!) - +new Date(mapIdToNote.get(second)!.reminderDate!));
+        todaySectionNoteIDs.sort(
+          (first, second) => +new Date(mapIdToNote.get(first)!.reminderDate!) - +new Date(mapIdToNote.get(second)!.reminderDate!)
+        );
+        upcomingSectionNoteIDs.sort(
+          (first, second) => +new Date(mapIdToNote.get(first)!.reminderDate!) - +new Date(mapIdToNote.get(second)!.reminderDate!)
+        );
 
         // Sort descending for Past section.
-        pastSectionNoteIDs.sort((first, second) => +new Date(mapIdToNote.get(second)!.reminderDate!) - +new Date(mapIdToNote.get(first)!.reminderDate!));
+        pastSectionNoteIDs.sort(
+          (first, second) => +new Date(mapIdToNote.get(second)!.reminderDate!) - +new Date(mapIdToNote.get(first)!.reminderDate!)
+        );
 
         const generalSectionFavoritesFirstNoteIDs = sortGeneralSection(generalSectionNoteIDs, mapIdToNote);
 
