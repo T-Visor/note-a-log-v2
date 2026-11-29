@@ -77,10 +77,17 @@ export const SidebarContentNotes = ({
   useEffect(detectDateChange, [detectDateChange]);
 
   const refreshSidebarForNewDate = useCallback(async () => {
+    // Only refresh the sidebar if the date has changed,
+    // since useEffect() always runs once on mount, this prevents
+    // running loadNotes() below on initial render, since the state
+    // store will already do this.
     if (previousDay.current === todayDate)
       return;
     previousDay.current = todayDate;
-    await loadNotes(); // For now we're just loading all the notes again and re-calculating, later we can think of ways to optimize this.
+
+    // For now we're just loading all the notes again and re-calculating, 
+    // later we can think of ways to optimize this.
+    await loadNotes(); 
   }, [todayDate, loadNotes]);
   useEffect(() => { refreshSidebarForNewDate() }, [refreshSidebarForNewDate]);
 
