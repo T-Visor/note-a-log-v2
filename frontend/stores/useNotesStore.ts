@@ -171,457 +171,212 @@ const setupPouchDBSync = async (PouchDB: any) => {
   }
 };
 
-const insertSorted = (
-  noteIDs: string[],
-  mapIdToNote: Map<string, SidebarNote>,
-  newId: string,
-  dateKey: string,
-  ascending: boolean
-): string[] => {
-  const targetTime = +new Date(dateKey);
+const time = (iso8601Date: string) => +new Date(iso8601Date);
+const pouchDocumentToNote = (doc: any): Note => ({ 
+  ...doc, 
+  id: doc._id 
+});
 
-  let low = 0
-  let high = noteIDs.length;
+/** The date the sidebar should use to place this note, recurrence-aware. */
+const computeReminderDate = (note: Note): string | undefined => {
+  const recurrenceRuleStored = note.recurrence?.recurrenceRule;
+  if (!recurrenceRuleStored)
+    return getNextReminderForNote(note.reminders || []);
 
-  while (low < high) {
-    const mid = (low + high) >>> 1;
-    const midTime = +new Date(mapIdToNote.get(noteIDs[mid])!.reminderDate ?? mapIdToNote.get(noteIDs[mid])!.updatedAt);
-    const goesAfter = ascending ? midTime < targetTime : midTime > targetTime;
-    if (goesAfter)
-      low = mid + 1;
-    else
-      high = mid;
+  const rrule = rrulestr(recurrenceRuleStored);
+  const skipDate = note.recurrence?.skipDate as string | undefined;
+
+  if (skipDate && isToday(skipDate)) {
+    // Today's occurrence is skipped, so use the next one AFTER today.
+    const endOfToday = new Date();
+    endOfToday.setHours(23, 59, 59, 999);
+    return rrule.after(endOfToday)?.toISOString();
   }
 
-  const result = noteIDs.slice();
-  result.splice(low, 0, newId);
-  return result;
+  // Today's occurrence (inclusive of midnight) or the next one.
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  return rrule.after(startOfToday, true)?.toISOString();
 };
 
-const sortGeneralSection = (
-  noteIDs: string[],
-  mapIdToNote: Map<string, SidebarNote>
-): string[] => {
-  const favorites: string[] = [];
-  const rest: string[] = [];
+const toSidebarNote = (note: Note): SidebarNote => ({
+  id: note.id,
+  titlePreview: note.title?.slice(0, TITLE_PREVIEW_CHARACTER_COUNT) || "",
+  contentPreview: note.content?.slice(0, CONTENT_PREVIEW_CHARACTER_COUNT) || "",
+  updatedAt: note.updatedAt,
+  reminderDate: computeReminderDate(note),
+  favorite: note.favorite || false,
+});
 
-  // Favorites always go first before the rest of the notes.
-  for (const noteID of noteIDs) {
-    if (mapIdToNote.get(noteID)!.favorite)
-      favorites.push(noteID);
-    else
-      rest.push(noteID);
+/**
+ * Single source of truth for which section a note belongs to and how sections are sorted.
+ * Pure function of the map, used by load, upsert, and remove.
+ * Note: 'Today' is excluded from General; General/Upcoming/Past may overlap.
+ */
+const buildSidebarState = (mapIdToNote: Map<string, SidebarNote>): OptimizedSidebarNotesState => {
+  const today: SidebarNote[] = [];
+  const upcoming: SidebarNote[] = [];
+  const past: SidebarNote[] = [];
+  const general: SidebarNote[] = [];
+
+  for (const note of mapIdToNote.values()) {
+    const reminder = note.reminderDate;
+
+    if (reminder && isToday(reminder)) {
+      today.push(note);
+      continue;
+    }
+
+    general.push(note);
+
+    if (reminder) {
+      if (!isOverdue(reminder) && (howManyDaysAhead(reminder) ?? 0) >= 1)
+        upcoming.push(note);
+      else if (isOverdue(reminder) && (howManyDaysAgo(reminder) ?? 0) >= 1)
+        past.push(note);
+    }
   }
 
-  const byUpdatedAtDescending = (first: string, second: string) =>
-    +new Date(mapIdToNote.get(second)!.updatedAt) - +new Date(mapIdToNote.get(first)!.updatedAt);
+  const byReminderAscending = (
+    first: SidebarNote, 
+    second: SidebarNote
+  ) => time(first.reminderDate!) - time(second.reminderDate!);
 
-  favorites.sort(byUpdatedAtDescending);
-  rest.sort(byUpdatedAtDescending);
+  const byReminderDescending = (
+    first: SidebarNote, 
+    second: SidebarNote
+  ) => time(second.reminderDate!) - time(first.reminderDate!);
 
-  return [...favorites, ...rest];
+  const byUpdatedDescending = (
+    first: SidebarNote, 
+    second: SidebarNote
+  ) => time(second.updatedAt) - time(first.updatedAt);
+
+  const favoritesFirst = (
+    first: SidebarNote, 
+    second: SidebarNote
+  ) => Number(!!second.favorite) - Number(!!first.favorite) || byUpdatedDescending(first, second);
+
+  const ids = (notes: SidebarNote[]) => notes.map(note => note.id);
+
+  return {
+    mapIdToNote,
+    todaySectionNoteIDs: ids(today.sort(byReminderAscending)),
+    upcomingSectionNoteIDs: ids(upcoming.sort(byReminderAscending)),
+    pastSectionNoteIDs: ids(past.sort(byReminderDescending)),
+    generalSectionNoteIDs: ids(general.sort(favoritesFirst)),
+  };
 };
 
 const useNotesStore = create<NotesStore>()(
-  subscribeWithSelector(
-    (set, get) => ({
-      sidebarNotesState: {
-        generalSectionNoteIDs: [],
-        todaySectionNoteIDs: [],
-        pastSectionNoteIDs: [],
-        upcomingSectionNoteIDs: [],
-        mapIdToNote: new Map()
-      },
-      currentNote: null,
-      oramaIndex: null,
+  subscribeWithSelector((set, get) => ({
+    sidebarNotesState: buildSidebarState(new Map()),
+    currentNote: null,
 
-      loadNotes: async () => {
-        // Instantiate PouchDB/CouchDB
-        await initializePouchClient();
-        if (!LOCAL_POUCH_CLIENT)
-          return;
+    loadNotes: async () => {
+      await initializePouchClient();
+      if (!LOCAL_POUCH_CLIENT)
+        return;
 
-        // Get all docs sorted by last modified in descending order
-        const response = await LOCAL_POUCH_CLIENT.find({
-          selector: { [POUCHDB_UPDATED_AT_SELECTOR]: { $gt: null } },
-          sort: [{ [POUCHDB_UPDATED_AT_SELECTOR]: "desc" }],
-          conflicts: true,
-          limit: Infinity
-        });
-        const docsFromPouchDB = response.docs
+      const { docs: pouchDocuments } = await LOCAL_POUCH_CLIENT.find({
+        selector: { [POUCHDB_UPDATED_AT_SELECTOR]: { $gt: null } },
+        sort: [{ [POUCHDB_UPDATED_AT_SELECTOR]: "desc" }],
+        conflicts: true,
+        limit: Infinity
+      });
 
-        // temp data structures which will be used for the optimized sidebar notes state.
-        const generalSectionNoteIDs: string[] = [];
-        const todaySectionNoteIDs: string[] = [];
-        const upcomingSectionNoteIDs: string[] = [];
-        const pastSectionNoteIDs: string[] = [];
-        const mapIdToNote: Map<string, SidebarNote> = new Map();
-
-        // Store today's date once, this will be used for checking against notes
-        // containing a recurrence rule.
-        const todayISO8601 = new Date().toISOString();
-
-        // Create the Sidebar note and push to the collections.
-        for (const note of docsFromPouchDB) {
-          let nextOccurenceOfRecurrenceRule: Date | null = null;
-
-          if (note.recurrence?.recurrenceRule) {
-            const rrule = rrulestr(note.recurrence.recurrenceRule);
-
-            if (note.recurrence?.skipDate && isToday(note.recurrence.skipDate as string)) {
-              // If the skip date is today, retrieve the next occurence AFTER today
-              const endOfToday = new Date();
-              endOfToday.setHours(23, 59, 59, 999);
-              nextOccurenceOfRecurrenceRule = rrule.after(endOfToday);
-            }
-            else {
-              // Otherwise, get today's occurrence (inclusive of midnight) or the next one
-              const beginningOfToday = new Date();
-              beginningOfToday.setHours(0, 0, 0, 0);
-              nextOccurenceOfRecurrenceRule = rrule.after(beginningOfToday, true);
-            }
-          }
-
-          const sidebarNote: SidebarNote = {
-            id: note._id,
-            titlePreview: note.title?.slice(0, TITLE_PREVIEW_CHARACTER_COUNT) || "",
-            contentPreview: note.content?.slice(0, CONTENT_PREVIEW_CHARACTER_COUNT) || "",
-            updatedAt: note.updatedAt,
-            reminderDate: nextOccurenceOfRecurrenceRule?.toISOString() ?? getNextReminderForNote(note.reminders || []),
-            favorite: note.favorite || false
-          };
-
-          mapIdToNote.set(note._id, sidebarNote);
-          const noteReminderDate = sidebarNote.reminderDate;
-
-          /**
-           * Seperate 'Today' notes from the rest of the collections, since
-           * 'Today' is always on top of the sidebar. Naturally, there will be overlap
-           * between 'General', 'Upcoming', and 'Past' sections.
-           */
-          if (noteReminderDate && isToday(noteReminderDate))
-            todaySectionNoteIDs.push(note._id);
-          else if (note.recurrence?.recurrenceRule) {
-            // This is the case where a note has a recurrence rule (rrule).
-            // Here we check if today's date is an occurrence, and if the skipDate override is NOT today, we add it to the Today section.
-            if (dateMatchesRecurrenceRule(todayISO8601, note.recurrence.recurrenceRule) && !isToday(note.recurrence.skipDate)) {
-              todaySectionNoteIDs.push(note._id);
-
-              // Update the sidebar note's reminderDate to today's occurence date-time
-              const occurenceDateTime = getTodayOccurenceDateTime(note.recurrence.recurrenceRule, todayISO8601);
-              if (occurenceDateTime) {
-                const sidebarNote = mapIdToNote.get(note._id);
-                if (sidebarNote) {
-                  sidebarNote.reminderDate = occurenceDateTime.toISOString();
-                }
-              }
-            }
-            else {
-              // IMPORTANT: Always add recurrence notes to General section
-              // (they're not "scheduled" in the traditional sense, but they should still appear)
-              generalSectionNoteIDs.push(note._id);
-
-              // TODO: For now this is tech debt and we are duplicating logic found for normal notes,
-              // this allows us to show recurring notes in the upcoming section.
-              if ((howManyDaysAhead(noteReminderDate!) ?? 0 >= 1) && !isOverdue(noteReminderDate!))
-                upcomingSectionNoteIDs.push(note._id);
-              if ((howManyDaysAgo(noteReminderDate!) ?? 0 >= 1) && isOverdue(noteReminderDate!))
-                pastSectionNoteIDs.push(note._id);
-            }
-          }
-          else {
-            generalSectionNoteIDs.push(note._id);
-            if ((howManyDaysAhead(noteReminderDate!) ?? 0 >= 1) && !isOverdue(noteReminderDate!))
-              upcomingSectionNoteIDs.push(note._id);
-            if ((howManyDaysAgo(noteReminderDate!) ?? 0 >= 1) && isOverdue(noteReminderDate!))
-              pastSectionNoteIDs.push(note._id);
-          }
-        }
-
-        // Sort ascending for Today and Upcoming sections. 
-        // The Today section sorting should also handle recurrence rule notes, since we store today's occurence date/time.
-        todaySectionNoteIDs.sort(
-          (first, second) => +new Date(mapIdToNote.get(first)!.reminderDate!) - +new Date(mapIdToNote.get(second)!.reminderDate!)
+      const idToSidebarNoteMap = new Map<string, SidebarNote>();
+      for (const pouchDoc of pouchDocuments) {
+        const sidebarNote = toSidebarNote(
+          pouchDocumentToNote(pouchDoc)
         );
-        upcomingSectionNoteIDs.sort(
-          (first, second) => +new Date(mapIdToNote.get(first)!.reminderDate!) - +new Date(mapIdToNote.get(second)!.reminderDate!)
-        );
+        idToSidebarNoteMap.set(sidebarNote.id, sidebarNote);
+      }
+      set({ 
+        sidebarNotesState: buildSidebarState(idToSidebarNoteMap) 
+      });
+    },
 
-        // Sort descending for Past section.
-        pastSectionNoteIDs.sort(
-          (first, second) => +new Date(mapIdToNote.get(second)!.reminderDate!) - +new Date(mapIdToNote.get(first)!.reminderDate!)
-        );
+    addNote: async (note: Note) => {
+      await LOCAL_POUCH_CLIENT.upsert(
+        note.id, 
+        () => ({ ...note })
+      );
+    },
 
-        const generalSectionFavoritesFirstNoteIDs = sortGeneralSection(generalSectionNoteIDs, mapIdToNote);
+    updateNote: async (id: string, updates: Partial<Note>) => {
+      try {
+        await LOCAL_POUCH_CLIENT.upsert(id, (doc: any) => ({
+          ...doc,
+          ...updates,
+          updatedAt: new Date().toISOString(),
+        }));
+      } 
+      catch (error) {
+        console.error("Error updating note:", error);
+      }
+    },
 
-        set({
-          sidebarNotesState: {
-            generalSectionNoteIDs: generalSectionFavoritesFirstNoteIDs,
-            todaySectionNoteIDs: todaySectionNoteIDs,
-            upcomingSectionNoteIDs: upcomingSectionNoteIDs,
-            pastSectionNoteIDs: pastSectionNoteIDs,
-            mapIdToNote: mapIdToNote
-          },
-        });
-      },
+    deleteNote: async (id: string) => {
+      // Optimistic: remove reference from the map first.
+      get().removeNoteFromState(id); 
 
-      loadSingleNote: async (id: string) => {
-        // Instantiate PouchDB/CouchDB
-        await initializePouchClient();
-        if (!LOCAL_POUCH_CLIENT)
-          return;
+      try {
+        // Find and delete from PouchDB
+        const doc = await LOCAL_POUCH_CLIENT.get(id, { conflicts: true });
+        await LOCAL_POUCH_CLIENT.remove(doc);
 
-        const note: Note = await LOCAL_POUCH_CLIENT.get(id);
-        set({ currentNote: note });
-      },
-
-      addNote: async (newNote: Note) => {
-        await LOCAL_POUCH_CLIENT.upsert(newNote.id, (noteToAdd: any) => ({ ...newNote }));
-
-        // Sync change with state.
-        get().upsertNoteInState(newNote);
-      },
-
-      deleteNote: async (id: string) => {
-        // Optimistically remove from state
-        get().removeNoteFromState(id);
-
-        try {
-          // Then do the actual deletion
-          const noteToDelete = await LOCAL_POUCH_CLIENT.get(id, { conflicts: true });
-          await LOCAL_POUCH_CLIENT.remove(noteToDelete);
-
-          // Delete all conflicts
-          if (noteToDelete._conflicts && noteToDelete._conflicts.length > 0) {
-            for (const conflictRevision of noteToDelete._conflicts) {
-              try {
-                await LOCAL_POUCH_CLIENT.remove(id, conflictRevision);
-              }
-              catch (error) {
-                console.error(`Failed to delete conflict ${conflictRevision}:`, error);
-              }
-            }
+        // Remove any revisions and conflicts.
+        for (const rev of doc._conflicts ?? []) {
+          try {
+            await LOCAL_POUCH_CLIENT.remove(id, rev);
+          } 
+          catch (error) {
+            console.error(`Failed to delete conflict ${rev}:`, error);
           }
         }
-        catch (error) {
-          console.error("Error deleting note:", error);
-          // Rollback: reload notes if deletion failed
-          await get().loadNotes();
-        }
-      },
+      } 
+      catch (error) {
+        console.error("Error deleting note:", error);
+        await get().loadNotes(); // rollback if necessary
+      }
+    },
 
-      updateNote: async (id: string, updates: Partial<Note>) => {
-        try {
-          await LOCAL_POUCH_CLIENT.upsert(id, (noteToUpdate: any) => ({
-            ...noteToUpdate,
-            ...updates,
-            updatedAt: new Date().toISOString(),
-          }));
+    setCurrentNote: (note) => set({ currentNote: note }),
+    clearCurrentNote: () => set({ currentNote: null }),
 
-          // Get the fresh doc with new _rev.
-          const updatedNote = await LOCAL_POUCH_CLIENT.get(id);
+    setCurrentNoteUsingID: async (id: string) => {
+      await initializePouchClient();
+      if (!LOCAL_POUCH_CLIENT)
+        return;
+      set({ currentNote: pouchDocumentToNote(await LOCAL_POUCH_CLIENT.get(id)) });
+    },
 
-          // Map the id
-          const updatedNoteForStateSync = {
-            ...updatedNote,
-            id: updatedNote._id
-          };
+    // Duplicate of setCurrentNoteUsingID; delete it and update callers when convenient.
+    loadSingleNote: (id: string) => get().setCurrentNoteUsingID(id),
 
-          // Sync changes with state.
-          get().upsertNoteInState(updatedNoteForStateSync);
-        }
-        catch (error) {
-          console.error("Error updating note:", error);
-        }
-      },
+    upsertNoteInState: (note: Note) => {
+      const { sidebarNotesState, currentNote } = get();
+      const map = new Map(sidebarNotesState.mapIdToNote);
+      map.set(note.id, toSidebarNote(note));
 
-      setCurrentNote: (newNote: Note | null) => {
-        set({ currentNote: newNote });
-      },
+      set({
+        sidebarNotesState: buildSidebarState(map),
+        currentNote: currentNote?.id === note.id ? note : currentNote,
+      });
+    },
 
-      setCurrentNoteUsingID: async (id: string) => {
-        await initializePouchClient();
-        if (!LOCAL_POUCH_CLIENT)
-          return;
-        const note: Note = await LOCAL_POUCH_CLIENT.get(id);
-        set({ currentNote: note });
-      },
+    removeNoteFromState: (id: string) => {
+      const { sidebarNotesState, currentNote } = get();
+      const map = new Map(sidebarNotesState.mapIdToNote);
+      map.delete(id);
 
-      clearCurrentNote: () => set({
-        currentNote: null
-      }),
-
-      upsertNoteInState: (noteToUpsert: Note) => {
-        const { sidebarNotesState, currentNote } = get();
-        const {
-          generalSectionNoteIDs,
-          mapIdToNote,
-          todaySectionNoteIDs,
-          upcomingSectionNoteIDs,
-          pastSectionNoteIDs
-        } = sidebarNotesState;
-
-        const oldNote = mapIdToNote.get(noteToUpsert.id);
-        const noteExists = !!oldNote;
-
-        // Determine standard reminder date
-        let computedReminderDate = getNextReminderForNote(noteToUpsert.reminders || []);
-        const todayISO8601 = new Date().toISOString();
-
-        // Handle Recurrence Rule Check for Today
-        let isRecurrentToday = false;
-        if (noteToUpsert.recurrence?.recurrenceRule) {
-          const matchesToday = dateMatchesRecurrenceRule(todayISO8601, noteToUpsert.recurrence.recurrenceRule);
-          const notSkippedToday = !isToday(noteToUpsert.recurrence.skipDate!);
-
-          if (matchesToday && notSkippedToday) {
-            // Get the recurrence instance for today
-            isRecurrentToday = true;
-            const occurenceDateTime = getTodayOccurenceDateTime(noteToUpsert.recurrence.recurrenceRule, todayISO8601);
-            if (occurenceDateTime) {
-              computedReminderDate = occurenceDateTime.toISOString();
-            }
-          }
-          else {
-            // Get the recurrence instance AFTER today 
-            const rrule = rrulestr(noteToUpsert.recurrence.recurrenceRule);
-            const endOfToday = new Date();
-            endOfToday.setHours(23, 59, 59, 999);
-            computedReminderDate = rrule.after(endOfToday)?.toISOString();
-          }
-        }
-
-        // Create the new SidebarNote representation
-        const newSidebarNote: SidebarNote = {
-          id: noteToUpsert.id,
-          titlePreview: noteToUpsert.title?.slice(0, TITLE_PREVIEW_CHARACTER_COUNT) || "",
-          contentPreview: noteToUpsert.content?.slice(0, CONTENT_PREVIEW_CHARACTER_COUNT) || "",
-          updatedAt: noteToUpsert.updatedAt,
-          reminderDate: computedReminderDate,
-          favorite: noteToUpsert.favorite || false
-        };
-
-        // Shallow copy the map and set the updated note
-        const newMapIdToNote = new Map(mapIdToNote);
-        newMapIdToNote.set(newSidebarNote.id, newSidebarNote);
-
-        // Figure out section buckets (Old vs New)
-        const oldNoteIsScheduledToday = oldNote?.reminderDate ? isToday(oldNote.reminderDate) : false;
-        const oldNoteIsUpcoming = oldNote?.reminderDate ? (!isOverdue(oldNote.reminderDate) && (howManyDaysAhead(oldNote.reminderDate) ?? 0) >= 1) : false;
-        const oldNoteIsOverDue = oldNote?.reminderDate ? (isOverdue(oldNote.reminderDate) && (howManyDaysAgo(oldNote.reminderDate) ?? 0) >= 1) : false;
-        const oldNoteIsGeneral = noteExists && !oldNoteIsScheduledToday;
-
-        // Check if scheduled today (either via explicit reminderDate or recurrence rule match)
-        const newNoteIsScheduledToday = isRecurrentToday || (newSidebarNote.reminderDate ? isToday(newSidebarNote.reminderDate) : false);
-        const newNoteIsUpcoming = !isRecurrentToday && newSidebarNote.reminderDate ? (!isOverdue(newSidebarNote.reminderDate) && (howManyDaysAhead(newSidebarNote.reminderDate) ?? 0) >= 1) : false;
-        const newNoteIsOverDue = !isRecurrentToday && newSidebarNote.reminderDate ? (isOverdue(newSidebarNote.reminderDate) && (howManyDaysAgo(newSidebarNote.reminderDate) ?? 0) >= 1) : false;
-
-        // Note goes to General section ONLY if it's not in Today and has a recurrence rule, or is an unscheduled general note
-        const newNoteIsGeneral = !newNoteIsScheduledToday;
-
-        // Filter out the note from sections it left or needs its position updated in
-        let newToday = todaySectionNoteIDs;
-        let newUpcoming = upcomingSectionNoteIDs;
-        let newPast = pastSectionNoteIDs;
-        let newGeneral = generalSectionNoteIDs;
-
-        if (noteExists) {
-          if (oldNoteIsScheduledToday || !newNoteIsScheduledToday)
-            newToday = newToday.filter(id => id !== noteToUpsert.id);
-          if (oldNoteIsUpcoming || !newNoteIsUpcoming)
-            newUpcoming = newUpcoming.filter(id => id !== noteToUpsert.id);
-          if (oldNoteIsOverDue || !newNoteIsOverDue)
-            newPast = newPast.filter(id => id !== noteToUpsert.id);
-          if (oldNoteIsGeneral || !newNoteIsGeneral)
-            newGeneral = newGeneral.filter(id => id !== noteToUpsert.id);
-        }
-
-        /* Add the newly modified note into its appropriate position */
-        if (newNoteIsScheduledToday) {
-          newToday = insertSorted(
-            newToday.filter(id => id !== newSidebarNote.id),
-            newMapIdToNote,
-            newSidebarNote.id,
-            newSidebarNote.reminderDate || todayISO8601,
-            true
-          );
-        } else {
-          // Also append/retain in General section if it has a recurrence rule but wasn't scheduled today
-          if (noteToUpsert.recurrence?.recurrenceRule && !generalSectionNoteIDs.includes(newSidebarNote.id)) {
-            newGeneral = [...newGeneral, newSidebarNote.id];
-          }
-
-          const nextGeneral = newGeneral.filter(id => id !== newSidebarNote.id);
-
-          if (newSidebarNote.favorite) {
-            newGeneral = [newSidebarNote.id, ...nextGeneral];
-          }
-          else {
-            const firstNonFavoriteIndex = nextGeneral.findIndex(id => !newMapIdToNote.get(id)?.favorite);
-            const insertIndex = firstNonFavoriteIndex === -1 ? nextGeneral.length : firstNonFavoriteIndex;
-            nextGeneral.splice(insertIndex, 0, newSidebarNote.id);
-            newGeneral = nextGeneral;
-          }
-
-          if (newNoteIsUpcoming) {
-            newUpcoming = insertSorted(
-              newUpcoming,
-              newMapIdToNote,
-              newSidebarNote.id,
-              newSidebarNote.reminderDate!,
-              true
-            );
-          }
-          else if (newNoteIsOverDue) {
-            newPast = insertSorted(
-              newPast,
-              newMapIdToNote,
-              newSidebarNote.id,
-              newSidebarNote.reminderDate!,
-              false
-            );
-          }
-        }
-
-        set({
-          sidebarNotesState: {
-            generalSectionNoteIDs: newGeneral,
-            mapIdToNote: newMapIdToNote,
-            todaySectionNoteIDs: newToday,
-            upcomingSectionNoteIDs: newUpcoming,
-            pastSectionNoteIDs: newPast,
-          },
-          currentNote: currentNote?.id === noteToUpsert.id ? noteToUpsert : currentNote,
-        });
-      },
-
-      removeNoteFromState: (id: string) => {
-        const { currentNote, sidebarNotesState } = get();
-        const { generalSectionNoteIDs, mapIdToNote, todaySectionNoteIDs, upcomingSectionNoteIDs, pastSectionNoteIDs } = sidebarNotesState;
-
-        // Create a shallow copy before deleting to respect immutability
-        const newMapIdToNote = new Map(mapIdToNote);
-        newMapIdToNote.delete(id);
-
-        // Filter out the deleted note
-        const newGeneralSectionIDs = generalSectionNoteIDs.filter(noteID => noteID !== id);
-        const newTodaySectionIDs = todaySectionNoteIDs.filter(noteID => noteID !== id);
-        const newUpcomingSectionIDs = upcomingSectionNoteIDs.filter(noteID => noteID !== id);
-        const newPastSectionIDs = pastSectionNoteIDs.filter(noteID => noteID !== id);
-
-        set({
-          sidebarNotesState: {
-            generalSectionNoteIDs: newGeneralSectionIDs,
-            mapIdToNote: newMapIdToNote,
-            todaySectionNoteIDs: newTodaySectionIDs,
-            upcomingSectionNoteIDs: newUpcomingSectionIDs,
-            pastSectionNoteIDs: newPastSectionIDs
-          },
-          currentNote: currentNote?.id === id ? null : currentNote,
-        });
-      },
-    }),
-  )
+      set({
+        sidebarNotesState: buildSidebarState(map),
+        currentNote: currentNote?.id === id ? null : currentNote,
+      });
+    },
+  }))
 );
 
 export default useNotesStore;
