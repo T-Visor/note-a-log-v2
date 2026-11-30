@@ -257,14 +257,14 @@ const buildSidebarState = (mapIdToNote: Map<string, SidebarNote>): OptimizedSide
     second: SidebarNote
   ) => Number(!!second.favorite) - Number(!!first.favorite) || byUpdatedDescending(first, second);
 
-  const ids = (notes: SidebarNote[]) => notes.map(note => note.id);
+  const extractIDsFromNotes = (notes: SidebarNote[]) => notes.map(note => note.id);
 
   return {
     mapIdToNote,
-    todaySectionNoteIDs: ids(today.sort(byReminderAscending)),
-    upcomingSectionNoteIDs: ids(upcoming.sort(byReminderAscending)),
-    pastSectionNoteIDs: ids(past.sort(byReminderDescending)),
-    generalSectionNoteIDs: ids(general.sort(favoritesFirst)),
+    todaySectionNoteIDs: extractIDsFromNotes(today.sort(byReminderAscending)),
+    upcomingSectionNoteIDs: extractIDsFromNotes(upcoming.sort(byReminderAscending)),
+    pastSectionNoteIDs: extractIDsFromNotes(past.sort(byReminderDescending)),
+    generalSectionNoteIDs: extractIDsFromNotes(general.sort(favoritesFirst)),
   };
 };
 
@@ -285,29 +285,32 @@ const useNotesStore = create<NotesStore>()(
         limit: Infinity
       });
 
-      const idToSidebarNoteMap = new Map<string, SidebarNote>();
+      const mapIdToSidebarNote = new Map<string, SidebarNote>();
       for (const pouchDoc of pouchDocuments) {
         const sidebarNote = toSidebarNote(
           pouchDocumentToNote(pouchDoc)
         );
-        idToSidebarNoteMap.set(sidebarNote.id, sidebarNote);
+        mapIdToSidebarNote.set(sidebarNote.id, sidebarNote);
       }
       set({ 
-        sidebarNotesState: buildSidebarState(idToSidebarNoteMap) 
+        sidebarNotesState: buildSidebarState(mapIdToSidebarNote) 
       });
     },
 
     addNote: async (note: Note) => {
       await LOCAL_POUCH_CLIENT.upsert(
-        note.id, 
-        () => ({ ...note })
+        note.id, () => ({ 
+          ...note 
+        })
       );
     },
 
-    updateNote: async (id: string, updates: Partial<Note>) => {
+    updateNote: async (noteID: string, updates: Partial<Note>) => {
       try {
-        await LOCAL_POUCH_CLIENT.upsert(id, (doc: any) => ({
-          ...doc,
+        await LOCAL_POUCH_CLIENT.upsert(
+          noteID, 
+          (pouchDocument: any) => ({
+          ...pouchDocument,
           ...updates,
           updatedAt: new Date().toISOString(),
         }));
@@ -317,19 +320,19 @@ const useNotesStore = create<NotesStore>()(
       }
     },
 
-    deleteNote: async (id: string) => {
+    deleteNote: async (noteID: string) => {
       // Optimistic: remove reference from the map first.
-      get().removeNoteFromState(id); 
+      get().removeNoteFromState(noteID); 
 
       try {
         // Find and delete from PouchDB
-        const doc = await LOCAL_POUCH_CLIENT.get(id, { conflicts: true });
+        const doc = await LOCAL_POUCH_CLIENT.get(noteID, { conflicts: true });
         await LOCAL_POUCH_CLIENT.remove(doc);
 
         // Remove any revisions and conflicts.
         for (const rev of doc._conflicts ?? []) {
           try {
-            await LOCAL_POUCH_CLIENT.remove(id, rev);
+            await LOCAL_POUCH_CLIENT.remove(noteID, rev);
           } 
           catch (error) {
             console.error(`Failed to delete conflict ${rev}:`, error);
@@ -342,38 +345,49 @@ const useNotesStore = create<NotesStore>()(
       }
     },
 
-    setCurrentNote: (note) => set({ currentNote: note }),
-    clearCurrentNote: () => set({ currentNote: null }),
+    setCurrentNote: (note) => set({ 
+      currentNote: note 
+    }),
 
-    setCurrentNoteUsingID: async (id: string) => {
+    clearCurrentNote: () => set({ 
+      currentNote: null 
+    }),
+
+    setCurrentNoteUsingID: async (noteID: string) => {
+      // Early guard in-case PouchDB wasn't initialized
       await initializePouchClient();
       if (!LOCAL_POUCH_CLIENT)
         return;
-      set({ currentNote: pouchDocumentToNote(await LOCAL_POUCH_CLIENT.get(id)) });
+
+      set({ 
+        currentNote: pouchDocumentToNote(
+          await LOCAL_POUCH_CLIENT.get(noteID)
+        ) 
+      });
     },
 
     // Duplicate of setCurrentNoteUsingID; delete it and update callers when convenient.
-    loadSingleNote: (id: string) => get().setCurrentNoteUsingID(id),
+    loadSingleNote: (noteID: string) => get().setCurrentNoteUsingID(noteID),
 
     upsertNoteInState: (note: Note) => {
       const { sidebarNotesState, currentNote } = get();
-      const map = new Map(sidebarNotesState.mapIdToNote);
-      map.set(note.id, toSidebarNote(note));
+      const mapIdToNote = new Map(sidebarNotesState.mapIdToNote);
+      mapIdToNote.set(note.id, toSidebarNote(note));
 
       set({
-        sidebarNotesState: buildSidebarState(map),
+        sidebarNotesState: buildSidebarState(mapIdToNote),
         currentNote: currentNote?.id === note.id ? note : currentNote,
       });
     },
 
-    removeNoteFromState: (id: string) => {
+    removeNoteFromState: (noteID: string) => {
       const { sidebarNotesState, currentNote } = get();
-      const map = new Map(sidebarNotesState.mapIdToNote);
-      map.delete(id);
+      const mapIdToNote = new Map(sidebarNotesState.mapIdToNote);
+      mapIdToNote.delete(noteID);
 
       set({
-        sidebarNotesState: buildSidebarState(map),
-        currentNote: currentNote?.id === id ? null : currentNote,
+        sidebarNotesState: buildSidebarState(mapIdToNote),
+        currentNote: currentNote?.id === noteID ? null : currentNote,
       });
     },
   }))
