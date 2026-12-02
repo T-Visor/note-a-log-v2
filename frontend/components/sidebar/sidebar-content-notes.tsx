@@ -12,7 +12,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
-import { Calendar, ListFilter, Clock, Star, Pin } from "lucide-react";
+import { Calendar, ListFilter, Clock, Star, Pin, ChevronRight, ChevronDown } from "lucide-react";
 import { Note } from "@/types";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { isToday, howManyDaysAgo, howManyDaysAhead } from "@/lib/date-time";
@@ -178,12 +178,26 @@ export const SidebarContentNotes = ({
                   {item.labelOrNote === "label" ? (
                     item.text === "Today"
                       ?
-                      <SidebarGroupLabel 
-                        className="font-semibold pt-2 pb-1 ml-0.5 uppercase tracking-wider text-foreground/80"
+                      <div 
+                        className="group flex items-center justify-between w-full text-foreground/80"
                         onClick={() => setTodaySectionExpanded(!todaySectionExpanded)}
                       >
-                        {item.text}
-                      </SidebarGroupLabel>
+                        <SidebarGroupLabel 
+                          className="font-semibold pt-2 pb-1 ml-0.5 uppercase tracking-wider"
+                        >
+                          {item.text}
+                        </SidebarGroupLabel>
+                        {todaySectionExpanded 
+                          ? 
+                          <ChevronDown 
+                            className="!size-3.5 mr-[21px] text-muted-foreground"
+                          />
+                          :
+                          <ChevronRight
+                            className="!size-3.5 mr-[21px] text-muted-foreground"
+                          />
+                        }
+                      </div>
                       :
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
