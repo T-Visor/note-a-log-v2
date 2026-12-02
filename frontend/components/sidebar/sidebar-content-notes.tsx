@@ -12,7 +12,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
-import { Calendar, ListFilter, Clock, Star, Pin } from "lucide-react";
+import { Calendar, ListFilter, Clock, Star, Pin, ChevronRight, ChevronDown } from "lucide-react";
 import { Note } from "@/types";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { isToday, howManyDaysAgo, howManyDaysAhead } from "@/lib/date-time";
@@ -39,7 +39,6 @@ const getTodayKey = () => {
 };
 
 export const SidebarContentNotes = ({
-  sidebarNotesState,
   currentNote,
   setCurrentNoteUsingID,
 }: SidebarContentNotesProps) => {
@@ -56,10 +55,12 @@ export const SidebarContentNotes = ({
     }))
   );
   const { loadNotes } = useNotesStore();
+  const [notesFilter, setNotesFilter] = useState<"All" | "Upcoming" | "Past">("All");
+  const [todaySectionExpanded, setTodaySectionExpanded] = useState(true);
 
+  // For tracking date changes to re-render today/general sections.
   const [todayDate, setTodayDate] = useState<string>(getTodayKey);
   const previousDay = useRef(todayDate);
-  const [notesFilter, setNotesFilter] = useState<"All" | "Upcoming" | "Past">("All");
 
   const detectDateChange = useCallback(() => {
     // Calculate milliseconds between now and start of tomorrow (+ 100ms buffer)
@@ -98,9 +99,15 @@ export const SidebarContentNotes = ({
     if (todaySectionNoteIDs.length > 0) {
       // Push the 'Today' label and then today's notes.
       virtualizedItems.push({ labelOrNote: "label", "text": "Today" });
-      virtualizedItems.push(...todaySectionNoteIDs.map((noteID: string) => (
-        { labelOrNote: "note" as const, noteID: noteID }
-      )));
+
+      if (todaySectionExpanded) {
+        virtualizedItems.push(...todaySectionNoteIDs.map(
+          (noteID: string) => ({ 
+            labelOrNote: "note" as const, 
+            noteID: noteID 
+          })
+        ));
+      }
     }
 
     // Then push the label and notes for the rest.
@@ -125,7 +132,7 @@ export const SidebarContentNotes = ({
     )));
 
     return virtualizedItems;
-  }, [todaySectionNoteIDs, notesFilter, generalSectionNoteIDs]);
+  }, [todaySectionNoteIDs, notesFilter, generalSectionNoteIDs, todaySectionExpanded]);
 
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
@@ -171,9 +178,26 @@ export const SidebarContentNotes = ({
                   {item.labelOrNote === "label" ? (
                     item.text === "Today"
                       ?
-                      <SidebarGroupLabel className="font-semibold pt-2 pb-1 ml-0.5 uppercase tracking-wider text-foreground/80">
-                        {item.text}
-                      </SidebarGroupLabel>
+                      <div 
+                        className="group flex items-center justify-between w-full text-foreground/80"
+                        onClick={() => setTodaySectionExpanded(!todaySectionExpanded)}
+                      >
+                        <SidebarGroupLabel 
+                          className="font-semibold pt-2 pb-1 ml-0.5 uppercase tracking-wider select-none"
+                        >
+                          {todaySectionExpanded ? item.text : `${item.text} (${todaySectionNoteIDs.length})`}
+                        </SidebarGroupLabel>
+                        {todaySectionExpanded 
+                          ? 
+                          <ChevronDown 
+                            className="!size-3.5 mr-[21px] text-muted-foreground"
+                          />
+                          :
+                          <ChevronRight
+                            className="!size-3.5 mr-[21px] text-muted-foreground"
+                          />
+                        }
+                      </div>
                       :
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
