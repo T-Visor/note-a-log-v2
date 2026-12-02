@@ -185,7 +185,7 @@ export const SidebarContentNotes = ({
                         <SidebarGroupLabel 
                           className="font-semibold pt-2 pb-1 ml-0.5 uppercase tracking-wider"
                         >
-                          {item.text}
+                          {todaySectionExpanded ? item.text : `${item.text} (${todaySectionNoteIDs.length})`}
                         </SidebarGroupLabel>
                         {todaySectionExpanded 
                           ? 
