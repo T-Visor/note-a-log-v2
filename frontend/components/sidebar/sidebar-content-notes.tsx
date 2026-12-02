@@ -39,7 +39,6 @@ const getTodayKey = () => {
 };
 
 export const SidebarContentNotes = ({
-  sidebarNotesState,
   currentNote,
   setCurrentNoteUsingID,
 }: SidebarContentNotesProps) => {
@@ -56,10 +55,12 @@ export const SidebarContentNotes = ({
     }))
   );
   const { loadNotes } = useNotesStore();
+  const [notesFilter, setNotesFilter] = useState<"All" | "Upcoming" | "Past">("All");
+  const [todaySectionExpanded, setTodaySectionExpanded] = useState(false);
 
+  // For tracking date changes to re-render today/general sections.
   const [todayDate, setTodayDate] = useState<string>(getTodayKey);
   const previousDay = useRef(todayDate);
-  const [notesFilter, setNotesFilter] = useState<"All" | "Upcoming" | "Past">("All");
 
   const detectDateChange = useCallback(() => {
     // Calculate milliseconds between now and start of tomorrow (+ 100ms buffer)
@@ -98,9 +99,12 @@ export const SidebarContentNotes = ({
     if (todaySectionNoteIDs.length > 0) {
       // Push the 'Today' label and then today's notes.
       virtualizedItems.push({ labelOrNote: "label", "text": "Today" });
-      virtualizedItems.push(...todaySectionNoteIDs.map((noteID: string) => (
-        { labelOrNote: "note" as const, noteID: noteID }
-      )));
+      virtualizedItems.push(...todaySectionNoteIDs.map(
+        (noteID: string) => ({ 
+          labelOrNote: "note" as const, 
+          noteID: noteID 
+        })
+      ));
     }
 
     // Then push the label and notes for the rest.
@@ -171,9 +175,13 @@ export const SidebarContentNotes = ({
                   {item.labelOrNote === "label" ? (
                     item.text === "Today"
                       ?
-                      <SidebarGroupLabel className="font-semibold pt-2 pb-1 ml-0.5 uppercase tracking-wider text-foreground/80">
-                        {item.text}
-                      </SidebarGroupLabel>
+                      <Button 
+                        onClick={() => setTodaySectionExpanded(!todaySectionExpanded)}
+                      >
+                        <SidebarGroupLabel className="font-semibold pt-2 pb-1 ml-0.5 uppercase tracking-wider text-foreground/80">
+                          {item.text}
+                        </SidebarGroupLabel>
+                      </Button>
                       :
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
