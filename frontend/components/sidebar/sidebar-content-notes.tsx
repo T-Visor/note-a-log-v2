@@ -183,7 +183,7 @@ export const SidebarContentNotes = ({
                         onClick={() => setTodaySectionExpanded(!todaySectionExpanded)}
                       >
                         <SidebarGroupLabel 
-                          className="font-semibold pt-2 pb-1 ml-0.5 uppercase tracking-wider"
+                          className="font-semibold pt-2 pb-1 ml-0.5 uppercase tracking-wider select-none"
                         >
                           {todaySectionExpanded ? item.text : `${item.text} (${todaySectionNoteIDs.length})`}
                         </SidebarGroupLabel>
