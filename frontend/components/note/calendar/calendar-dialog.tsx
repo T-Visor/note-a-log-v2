@@ -246,7 +246,7 @@ const CalendarDialog = () => {
         <DialogHeader className="py-1">
           <DialogTitle className="pb-2">{currentNote?.recurrence?.recurrenceRule ? "Scheduled" : "Schedule Note"}</DialogTitle>
           {(currentNote?.reminders) && (
-            <div className="min-h-0 shrink-0 max-h-30 overflow-y-auto flex flex-col gap-2 scrollbar-chrome-thin">
+            <div className="min-h-0 shrink-0 max-h-30 overflow-y-auto flex flex-col gap-2">
               {currentNote.reminders.toSorted((left, right) => +new Date(left) - +new Date(right))
                 .sort((left, right) => (isToday(right) ? 1 : 0) - (isToday(left) ? 1 : 0)) // Bubbles today badge to the top for priority view in the dialog
                 .map((reminder) => {

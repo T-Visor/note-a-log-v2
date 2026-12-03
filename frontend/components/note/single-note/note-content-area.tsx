@@ -10,7 +10,8 @@ import { Block, PartialBlock, BlockNoteEditor } from "@blocknote/core";
 import * as Tooltip from "@/components/ui/blocknote/tooltip";
 import * as Popover from "@/components/ui/blocknote/popover";
 import * as DropdownMenu from "@/components/ui/blocknote/dropdown-menu";
-import { KeyboardEvent, ChangeEvent } from "react";
+import { ScrollArea } from "@/components/ui/scroll-area";
+
 
 interface NoteContentAreaProps {
   handleTitleChange: (title: string) => void;
@@ -138,7 +139,7 @@ const NoteContentArea = ({
         relative shadow-md
       "
     >
-      <div className="absolute inset-0 overflow-auto px-3 scrollbar-chrome-thin pt-1.5">
+      <ScrollArea className="absolute inset-0 overflow-auto px-3 pt-1.5">
         <BlockNoteView
           editor={editor}
           theme={theme === "dark" ? "dark" : "light"}
@@ -149,7 +150,7 @@ const NoteContentArea = ({
             DropdownMenu
           }}
         />
-      </div>
+      </ScrollArea>
     </div>
   );
 };

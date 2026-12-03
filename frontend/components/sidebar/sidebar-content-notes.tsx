@@ -19,6 +19,7 @@ import { isToday, howManyDaysAgo, howManyDaysAhead } from "@/lib/date-time";
 import useNotesStore, { OptimizedSidebarNotesState } from "@/stores/useNotesStore";
 import { useShallow } from "zustand/react/shallow";
 import { format, startOfTomorrow, differenceInMilliseconds } from "date-fns";
+import { ScrollArea } from "@/components/ui/scroll-area";
 
 type SidebarContentNotesProps = {
   sidebarNotesState: OptimizedSidebarNotesState;
@@ -155,9 +156,9 @@ export const SidebarContentNotes = ({
       <SidebarGroupContent
         className="overflow-hidden flex flex-col group-data-[collapsible=icon]:hidden"
       >
-        <div
+        <ScrollArea
           ref={scrollContainerRef}
-          className="flex-1 min-h-0 overflow-auto scrollbar-chrome-thin"
+          className="flex-1 min-h-0 overflow-auto pr-2"
         >
           <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
             {virtualizer.getVirtualItems().map((virtualItem) => {
@@ -237,7 +238,7 @@ export const SidebarContentNotes = ({
               );
             })}
           </div>
-        </div>
+        </ScrollArea>
       </SidebarGroupContent>
     </SidebarContent>
   );
