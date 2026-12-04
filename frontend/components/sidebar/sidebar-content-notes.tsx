@@ -156,9 +156,19 @@ export const SidebarContentNotes = ({
       <SidebarGroupContent
         className="overflow-hidden flex flex-col group-data-[collapsible=icon]:hidden"
       >
-        <ScrollArea
+        <div
           ref={scrollContainerRef}
-          className="flex-1 min-h-0 overflow-auto pr-2"
+          className={`
+            flex-1 min-h-0 overflow-auto pr-2
+            [&::-webkit-scrollbar]:w-2.5
+            [&::-webkit-scrollbar-track]:bg-transparent
+            [&::-webkit-scrollbar-thumb]:rounded-full
+            [&::-webkit-scrollbar-thumb]:bg-border
+            [&::-webkit-scrollbar-thumb]:border-2
+            [&::-webkit-scrollbar-thumb]:border-solid
+            [&::-webkit-scrollbar-thumb]:border-transparent
+            [&::-webkit-scrollbar-thumb]:bg-clip-padding
+          `}
         >
           <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
             {virtualizer.getVirtualItems().map((virtualItem) => {
@@ -238,7 +248,7 @@ export const SidebarContentNotes = ({
               );
             })}
           </div>
-        </ScrollArea>
+        </div>
       </SidebarGroupContent>
     </SidebarContent>
   );
