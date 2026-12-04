@@ -159,7 +159,7 @@ export const SidebarContentNotes = ({
         <div
           ref={scrollContainerRef}
           className={`
-            flex-1 min-h-0 overflow-auto pr-2
+            flex-1 min-h-0 overflow-auto
             [&::-webkit-scrollbar]:w-2.5
             [&::-webkit-scrollbar-track]:bg-transparent
             [&::-webkit-scrollbar-thumb]:rounded-full
