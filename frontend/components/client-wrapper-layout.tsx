@@ -28,6 +28,7 @@ import CalendarDialog from "@/components/note/calendar/calendar-dialog";
 import { Packer } from "docx";
 import * as ReactPDF from "@react-pdf/renderer";
 import { BlockNoteEditor } from "@blocknote/core";
+import { ScrollArea } from "@/components/ui/scroll-area";
 
 const ClientWrapperLayout = ({
   children,
@@ -383,9 +384,9 @@ const ClientWrapperLayout = ({
             </Dialog>
           </div>)}
         </header>
-        <div className="w-full flex-1 min-h-0 overflow-y-auto scrollbar-chrome-thin">
+        <ScrollArea className="w-full flex-1 min-h-0 overflow-y-auto">
           {children}
-        </div>
+        </ScrollArea>
       </main>
     </>
   );
