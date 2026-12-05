@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createMistral } from '@ai-sdk/mistral';
-import { createOpenAI } from "@ai-sdk/openai";
-import { generateObject, LanguageModel } from "ai";
+import { generateText, LanguageModel, Output } from "ai";
 import { auth } from "@/lib/auth";
 import {
   SYSTEM_PROMPT,
@@ -74,20 +73,19 @@ export const POST = async (
     }
   }
 
-  const { object } = await generateObject({
+  const { output } = await generateText({
     model: MODEL,
-    system: SYSTEM_PROMPT,
+    output: Output.object({ 
+      schema: AIResponseSchema 
+    }),
     prompt: buildPrompt(title, content, tags, locationTag),
-    schema: AIResponseSchema,
-    temperature: 0.3,
   });
+  console.log(output);
 
-  //const tagsGeneratedByAI = Array.isArray(object.tags) ? object.tags : [];
-  console.log(object);
   const tagsGeneratedByAI = [
-    ...(object.content ?? []),
-    ...(object.context ?? []),
-    ...(object.structure ?? []),
+    ...(output.content ?? []),
+    ...(output.context ?? []),
+    ...(output.structure ?? []),
   ];
 
   const deDupedGeneratedTags = removeDuplicateEntries(
