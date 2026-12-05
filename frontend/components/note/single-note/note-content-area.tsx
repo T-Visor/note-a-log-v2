@@ -139,7 +139,7 @@ const NoteContentArea = ({
         relative shadow-md
       "
     >
-      <ScrollArea className="absolute inset-0 overflow-auto px-3 pt-1.5">
+      <div className="absolute inset-0 overflow-auto px-3 pt-1.5">
         <BlockNoteView
           editor={editor}
           theme={theme === "dark" ? "dark" : "light"}
@@ -150,7 +150,7 @@ const NoteContentArea = ({
             DropdownMenu
           }}
         />
-      </ScrollArea>
+      </div>
     </div>
   );
 };
