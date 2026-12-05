@@ -51,7 +51,7 @@ export const POST = async (
     MODEL = mistral("mistral-small-latest");
   }
   else {
-    const [MODEL_PROVIDER, MODEL_NAME] = selectedAIModel.split(":");
+    const [MODEL_PROVIDER, MODEL_NAME] = selectedAIModel.split("/");
 
     if (MODEL_PROVIDER === "google") {
       const googleClient = createGoogleGenerativeAI({

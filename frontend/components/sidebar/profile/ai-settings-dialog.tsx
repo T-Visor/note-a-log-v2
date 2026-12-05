@@ -115,17 +115,17 @@ export const AISettingsDialog = ({
               <FieldLabel>
                 Model
               </FieldLabel>
-              <Select onValueChange={setSelectedAIModel} defaultValue={selectedAIModel || "google:gemini-3.5-flash-lite"}>
+              <Select onValueChange={setSelectedAIModel} defaultValue={selectedAIModel || "google/gemini-3.5-flash-lite"}>
                 <SelectTrigger className="w-full">
                   <SelectValue placeholder="Select a model" />
                 </SelectTrigger>
                 <SelectContent className="dark:bg-gray-950">
                   <SelectGroup>
                     <SelectLabel>Google</SelectLabel>
-                    <SelectItem value="google:gemma-4-31b-it">Gemma 4 31b</SelectItem>
-                    <SelectItem value="google:gemini-3.5-flash-lite">Gemini 3.5 Flash Lite</SelectItem>
+                    <SelectItem value="google/gemma-4-31b-it">Gemma 4 31b</SelectItem>
+                    <SelectItem value="google/gemini-3.5-flash-lite">Gemini 3.5 Flash Lite</SelectItem>
                     <SelectLabel>Mistral</SelectLabel>
-                    <SelectItem value="mistral:mistral-small-latest">Mistral Small</SelectItem>
+                    <SelectItem value="mistral/mistral-small-latest">Mistral Small</SelectItem>
                   </SelectGroup>
                 </SelectContent>
               </Select>
