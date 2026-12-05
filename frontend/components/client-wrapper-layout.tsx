@@ -384,7 +384,10 @@ const ClientWrapperLayout = ({
             </Dialog>
           </div>)}
         </header>
-        { isMobile 
+        { 
+          /* On mobile, the scroll area prevents the main note editor from overflowing correctly, 
+             so use a regular div instead. */
+          isMobile 
           ?
           <div className="w-full flex-1 min-h-0 overflow-y-auto">
             {children}
