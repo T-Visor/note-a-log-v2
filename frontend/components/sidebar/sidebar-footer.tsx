@@ -96,7 +96,7 @@ export const SidebarFooterAccountInfo = ({
                       <span className="">Offline</span>
                     </div>
                   }
-                  <ChevronUp className="ml-auto" />
+                  {/*<ChevronUp className="ml-auto" />*/}
                 </SidebarMenuButton>
               )}
             </DropdownMenuTrigger>

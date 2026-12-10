@@ -189,8 +189,9 @@ export const SidebarContentNotes = ({
                   {item.labelOrNote === "label" ? (
                     item.text === "Today"
                       ?
-                      <div 
-                        className="group flex items-center justify-between w-full text-foreground/80"
+                      <Button
+                        variant="ghost"
+                        className="!p-0 !m-0 group flex items-center justify-between w-full text-foreground/80"
                         onClick={() => setTodaySectionExpanded(!todaySectionExpanded)}
                       >
                         <SidebarGroupLabel 
@@ -208,7 +209,7 @@ export const SidebarContentNotes = ({
                             className="!size-3.5 mr-[21px] text-muted-foreground"
                           />
                         }
-                      </div>
+                      </Button>
                       :
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
