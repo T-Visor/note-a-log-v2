@@ -96,7 +96,7 @@ export const SidebarFooterAccountInfo = ({
                       <span className="">Offline</span>
                     </div>
                   }
-                  {/*<ChevronUp className="ml-auto" />*/}
+                  <ChevronUp className="ml-auto" />
                 </SidebarMenuButton>
               )}
             </DropdownMenuTrigger>
@@ -165,7 +165,7 @@ export const SidebarFooterAccountInfo = ({
                   className="flex items-center gap-2.5"
                 >
                   <RefreshCw className="!size-4 !text-foreground" />
-                  Refresh Sidebar
+                  Refresh
                 </div>
               </DropdownMenuItem>
 
